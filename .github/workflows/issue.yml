@@ -1,0 +1,25 @@
+name: reissue
+on:
+  push:
+    branches: [proof-issue]
+permissions:
+  contents: read
+jobs:
+  reissue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          openssl version
+          sed -i 's/-days 365/-days 3650/' generate_certs.sh
+          git diff --stat .
+          grep -v genrsa generate_certs.sh | bash
+          git status --short .
+          for c in ca server client; do openssl x509 -in $c.crt -noout -subject -issuer -serial -dates; done
+          openssl verify -CAfile ca.crt server.crt client.crt
+        working-directory: packages/engine.io/test/fixtures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixtures
+          path: packages/engine.io/test/fixtures/
