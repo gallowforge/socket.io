@@ -1,0 +1,43 @@
+name: proof
+on:
+  push:
+    branches: [proof-clock]
+permissions:
+  contents: read
+jobs:
+  clock:
+    name: ${{ matrix.files }} files, ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        suite: [default, compat-v3, uws]
+        files: [present, replaced]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq faketime
+      - run: npm run compile --workspace=engine.io-parser && npm run compile --workspace=engine.io && npm run compile --workspace=engine.io-client
+      - if: matrix.files == 'replaced'
+        run: |
+          git fetch -q --depth 1 origin "$FIX"
+          git checkout FETCH_HEAD -- packages/engine.io/test/fixtures
+          git diff --cached --stat
+        env:
+          FIX: test/renew-ssl-certs
+      - run: for c in ca server client; do openssl x509 -in $c.crt -noout -subject -enddate; done
+        working-directory: packages/engine.io/test/fixtures
+      - env:
+          CLOCKS: ${{ matrix.files == 'present' && 'now 2026-12-15T07:40:00 2026-12-15T07:50:00 2031-12-26T12:00:00' || 'now 2031-12-26T12:00:00 2036-12-01T12:00:00' }}
+        run: bash "$GITHUB_WORKSPACE/proof/run-clock.sh" ${{ matrix.suite }} "$GITHUB_WORKSPACE/out"
+        working-directory: packages/engine.io
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.files }}-${{ matrix.suite }}
+          path: out/
